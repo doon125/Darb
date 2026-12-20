@@ -77,7 +77,7 @@ function errMsg(e){const m=(e&&e.message)||String(e);
  if(/failed to fetch|network/i.test(m))return 'لا يوجد اتصال بالإنترنت';
  return 'تعذّر تنفيذ العملية: '+m}
 const blank=()=>{const d=new Date();d.setDate(d.getDate()+1);d.setHours(8,0,0,0);return {type:'driver',from:'',to:'',when:toLocal(d),seats:3,price:'',pay:'any',note:'',parcels:true,showPhone:true}};
-const S={boot:true,user:null,prof:null,admin:false,step:'phone',phone:'',e164:'',otp:'',name:'',err:'',busy:false,tab:'home',filter:'all',q:'',posts:[],authors:{},rates:{},rep:{},reported:{},cfg:{},banned:[],ann:null,f:blank(),edit:null,cf:null,call:null,loading:false};
+const S={boot:true,user:null,prof:null,admin:false,step:'phone',phone:'',e164:'',otp:'',name:'',err:'',busy:false,tab:'home',filter:'all',q:'',posts:[],authors:{},rates:{},rep:{},reported:{},cfg:{},banned:[],ann:null,f:blank(),edit:null,cf:null,call:null,loading:false,convs:[],cposts:{},msgs:{},last:{},seen:{},chat:null,ch:null,sending:false,bookBusy:false};
 function toast(m){const e=document.getElementById('toast');e.textContent=m;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2600)}
 const isMine=id=>{const p=S.posts.find(x=>x.id===id);return !!p&&p.author_id===S.user.id};
 /* ---------- الدخول ---------- */
@@ -86,7 +86,7 @@ function splash(){return brand+`<main><div class="card mut">جارٍ التحم�
 function fatal(m){return `<main><div class="card"><b>تعذّر تشغيل التطبيق</b><p class="mut">${esc(m)}</p><button class="b k full" onclick="location.reload()">إعادة المحاولة</button></div></main>`}
 function login(){const otp=S.step==='otp',bz=S.busy?'disabled':'';
  return brand+`<main>${HERO}<h2 class="h2">${otp?'أدخل رمز التحقق':'مرحبًا بك'}</h2><p class="mut" style="margin:0 0 12px">${otp?'أرسلنا رمزًا إلى '+esc(S.e164):'أدخل رقم هاتفك للدخول أو إنشاء حساب جديد'}</p><div class="card">
- ${otp?`<label for="otp" style="margin-top:0">الرمز</label><input id="otp" class="in" type="text" inputmode="numeric" maxlength="8" placeholder="------" autocomplete="one-time-code" value="${esc(S.otp)}" oninput="S.otp=this.value"><button class="b k full" ${bz} onclick="verify()">${S.busy?'جارٍ التحقق…':'تأكيد'}</button><button class="b gr full" style="margin-top:10px" ${bz} onclick="S.step='phone';S.err='';render()">تغيير الرقم</button>`
+ ${otp?`<label for="otp" style="margin-top:0">الرمز</label><input id="otp" class="in" type="text" inputmode="numeric" maxlength="10" placeholder="------" autocomplete="one-time-code" value="${esc(S.otp)}" oninput="S.otp=this.value"><button class="b k full" ${bz} onclick="verify()">${S.busy?'جارٍ التحقق…':'تأكيد'}</button><button class="b gr full" style="margin-top:10px" ${bz} onclick="S.step='phone';S.err='';render()">تغيير الرقم</button>`
  :`<label for="ph" style="margin-top:0">رقم الهاتف</label><input id="ph" class="in" type="tel" inputmode="tel" placeholder="09XXXXXXXX" value="${esc(S.phone)}" oninput="S.phone=this.value"><button class="b k full" ${bz} onclick="sendOtp()">${S.busy?'جارٍ الإرسال…':'إرسال رمز التحقق'}</button>`}
  ${S.err?`<p class="err">${esc(S.err)}</p>`:''}</div></main>`}
 function nameView(){const bz=S.busy?'disabled':'';
@@ -101,7 +101,7 @@ async function verify(){if(S.otp.trim().length<4){S.err='اكتب الرمز';re
  if(error){S.busy=false;S.err=errMsg(error);return render()}
  S.busy=false;await afterLogin(data.session)}
 async function afterLogin(session){
- S.user=session.user;
+ S.user=session.user;try{S.seen=JSON.parse(localStorage.getItem('darb_seen_'+S.user.id)||'{}')}catch(e){S.seen={}}
  const {data,error}=await sb.from('profiles').select('display_name,role,banned').eq('id',S.user.id).maybeSingle();
  S.boot=false;
  if(error){S.err=errMsg(error);S.user=null;S.step='phone';return render()}
@@ -114,7 +114,7 @@ async function saveName(){const n=S.name.trim();if(n.length<2){S.err='اكتب �
  S.busy=true;S.err='';render();const {error}=await sb.from('profiles').update({display_name:n}).eq('id',S.user.id);S.busy=false;
  if(error){S.err=errMsg(error);return render()}
  S.prof.display_name=n;S.step='done';await refresh()}
-async function logout(){await sb.auth.signOut();Object.assign(S,{user:null,prof:null,admin:false,step:'phone',otp:'',err:'',tab:'home',posts:[],f:blank(),edit:null});render()}
+async function logout(){if(S.ch){sb.removeChannel(S.ch);S.ch=null}await sb.auth.signOut();Object.assign(S,{user:null,prof:null,admin:false,step:'phone',otp:'',err:'',tab:'home',posts:[],f:blank(),edit:null,convs:[],msgs:{},last:{},chat:null});render()}
 /* ---------- البيانات ---------- */
 async function loadCfg(){const {data}=await sb.from('app_config').select('key,value');S.cfg={};(data||[]).forEach(x=>S.cfg[x.key]=x.value)}
 async function loadPosts(quiet){if(!quiet){S.loading=true;render()}
@@ -128,13 +128,13 @@ async function loadPosts(quiet){if(!quiet){S.loading=true;render()}
  S.authors[S.user.id]=S.name;
  if(S.admin){const rp=await sb.from('reports').select('post_id');S.rep={};(rp.data||[]).forEach(x=>S.rep[x.post_id]=(S.rep[x.post_id]||0)+1)}
  S.loading=false;render()}
-async function refresh(quiet){await loadCfg();await loadPosts(quiet)}
+async function refresh(quiet){await loadCfg();await loadPosts(quiet);await loadConvs();subscribe()}
 async function loadAdmin(){const {data}=await sb.from('profiles').select('id,display_name,phone').eq('banned',true);S.banned=data||[];render()}
 /* ---------- الهيكل ---------- */
 function hdr(sub){return `<div class="hd"><div><h1>درب DP</h1><p>${sub}</p></div></div>`}
 const NV=[['home','الرئيسية'],['services','الخدمات'],['mine','طلباتي'],['chats','المحادثات'],['more','المزيد']];
 const PAR={home:'home',post:'home',services:'services',mine:'mine',chats:'chats',more:'more',admin:'more'};
-function nav(){const on=PAR[S.tab];return `<nav><div>${NV.map(([k,l])=>`<button class="${on===k?'on':''}" onclick="go('${k}')">${l}</button>`).join('')}</div></nav>`}
+function nav(){const on=PAR[S.tab];return `<nav><div>${NV.map(([k,l])=>`<button class="${on===k?'on':''}" onclick="go('${k}')">${l}${k==='chats'&&S.convs.some(isUnread)?'<span class="dt"></span>':''}</button>`).join('')}</div></nav>`}
 function go(k){S.cf=null;S.call=null;S.err='';S.tab=k;render();window.scrollTo(0,0);if(k==='admin')loadAdmin()}
 function newPost(){S.edit=null;S.f=blank();go('post')}
 function soon(){toast('الحجز عبر المحادثات سيُفعّل في الخطوة القادمة. تواصل الآن عبر واتساب أو الاتصال')}
@@ -142,7 +142,7 @@ function soon(){toast('الحجز عبر المحادثات سيُفعّل في 
 function acts(p,mode){const mine=p.author_id===S.user.id;
  if(mode==='admin')return `<div class="bt" style="flex-wrap:wrap"><button class="b gr sm" onclick="editPost(${p.id})">تعديل</button><button class="b gr sm" onclick="hide(${p.id})">${p.hidden?'إظهار':'إخفاء'}</button><button class="b ${p.id===S.cf?'rd':'k'} sm" onclick="del(${p.id})">${p.id===S.cf?'تأكيد الحذف':'حذف'}</button>${mine?'':`<button class="b gr sm" onclick="ban('${p.author_id}')">حظر الناشر</button>`}</div>`;
  if(mine)return `<div class="bt"><button class="b gr" onclick="editPost(${p.id})">تعديل</button><button class="b ${p.id===S.cf?'rd':'k'}" onclick="del(${p.id})">${p.id===S.cf?'تأكيد الحذف':'حذف'}</button></div>`;
- const n=waNum(p.contact_phone),main=`<button class="b k" onclick="soon()">${p.type==='driver'?'احجز':'اعرض'}</button>`;
+ const n=waNum(p.contact_phone),main=`<button class="b k" onclick="book(${p.id})">${p.type==='driver'?'احجز':'اعرض'}</button>`;
  if(!p.show_phone||!n)return `<div class="bt">${main}</div>`;
  const ph='+'+n;
  return `<div class="bt"><a class="b g" target="_blank" rel="noopener" href="https://wa.me/${n}">واتساب</a><button class="b gr" onclick="S.call=${p.id};render()">اتصال</button>${main}</div>${S.call===p.id?`<div class="note">هل تريد الاتصال بالرقم <b dir="ltr">${esc(ph)}</b>؟ سيتم الاتصال عبر شركة الاتصالات.<div class="bt"><a class="b k sm" href="tel:${ph}" onclick="setTimeout(()=>{S.call=null;render()},400)">نعم، اتصل</a><button class="b gr sm" onclick="S.call=null;render()">إلغاء</button></div></div>`:''}`}
@@ -163,9 +163,66 @@ function home(){const an=S.cfg.announcement;
  return `<div class="chips">${[['all','الكل'],['driver','رحلات السائقين'],['rider','طلبات الركاب'],['amana','أمانات']].map(([k,l])=>`<button class="chip ${S.filter===k?'on':''}" onclick="S.filter='${k}';render()">${l}</button>`).join('')}</div>
  <main>${an?`<div class="note top2">📢 ${esc(an)}</div>`:''}<div class="rw" style="margin-bottom:12px;gap:8px"><input class="in" type="text" aria-label="بحث بالمدينة" placeholder="ابحث باسم مدينة" value="${esc(S.q)}" oninput="S.q=this.value;renderList()"><button class="b gr sm" onclick="loadPosts()">تحديث</button></div><div id="list">${listHTML()}</div></main>`}
 function services(){return `<main>${[['driver','🚕','تاكسي','رحلات السائقين بين المدن'],['amana','📦','الطرود والأمانات','إرسال واستلام الطرود'],['rider','👥','نقل الركاب والأفراد','ركاب يبحثون عن سيارة']].map(([k,i,t,s])=>`<button class="card sv" onclick="S.filter='${k}';go('home')"><span class="ic">${i}</span><span><b>${t}</b><span class="mut">${s}</span></span></button>`).join('')}</main>`}
-function mine(){const my=S.posts.filter(p=>p.author_id===S.user.id);
- return `<main><h2 class="h2">إعلاناتي</h2>${my.length?my.map(p=>card(p,'mine')).join(''):'<div class="card mut">لم تنشر شيئًا بعد. اضغط «أنشئ إعلانًا» لتبدأ.</div>'}</main>`}
-function chats(){return `<main><div class="card"><b>💬 المحادثات</b><p class="mut">ستُفعّل المحادثات داخل التطبيق في الخطوة القادمة. حاليًا تستطيع التواصل عبر واتساب أو الاتصال من بطاقة الإعلان.</p></div></main>`}
+function mine(){const my=S.posts.filter(p=>p.author_id===S.user.id),sent=S.convs.filter(c=>c.inquirer_id===S.user.id);
+ return `<main><h2 class="h2">إعلاناتي</h2>${my.length?my.map(p=>card(p,'mine')).join(''):'<div class="card mut">لم تنشر شيئًا بعد. اضغط «أنشئ إعلانًا» لتبدأ.</div>'}
+ <h2 class="h2" style="margin-top:18px">طلباتي المرسلة</h2>${sent.length?sent.map(c=>{const p=S.cposts[c.post_id];return `<div class="card"><div class="top"><span class="tag">${p?TG[p.type]:'إعلان'}</span><span class="mut">إلى ${esc(nameOf(c.poster_id))}</span></div><div class="rt" style="font-size:20px">${p?esc(p.from_city)+' ← '+esc(p.to_city):'إعلان غير متاح'}</div><button class="b k full" onclick="openChat(${c.id})">فتح المحادثة</button></div>`}).join(''):'<div class="card mut">عندما تضغط «احجز» أو «اعرض» على إعلان يظهر طلبك هنا.</div>'}</main>`}
+const nameOf=id=>S.authors[id]||'مستخدم';
+const other=c=>c.poster_id===S.user.id?c.inquirer_id:c.poster_id;
+function rateOf(uid){const rt=S.rates[uid];return rt&&rt.ratings_count?`تقييم ${Number(rt.avg_stars).toFixed(1)}`:'مستخدم جديد'}
+function isUnread(c){const l=S.last[c.id];return !!l&&l.sender_id!==S.user.id&&(S.seen[c.id]||0)<l.id}
+function seenUp(cid,id){if((S.seen[cid]||0)<id){S.seen[cid]=id;try{localStorage.setItem('darb_seen_'+S.user.id,JSON.stringify(S.seen))}catch(e){}}}
+const tm=d=>{try{return new Date(d).toLocaleTimeString('ar',{hour:'numeric',minute:'2-digit'})}catch(e){return ''}};
+function msgsHTML(cid){const a=S.msgs[cid]||[];return a.length?a.map(m=>`<div class="bub ${m.sender_id===S.user.id?'me':''}">${esc(m.body)}<div class="mut" style="font-size:11px">${tm(m.created_at)}</div></div>`).join(''):'<div class="note">ابدأ المحادثة: اسأل عن الموعد أو السعر أو مكان اللقاء.</div>'}
+function updMsgs(){const m=document.getElementById('msgs');if(!m||!S.chat)return;m.innerHTML=msgsHTML(S.chat);m.scrollTop=m.scrollHeight}
+function chats(){
+ const c=S.chat&&S.convs.find(x=>x.id===S.chat);
+ if(c){const p=S.cposts[c.post_id],o=other(c);
+  return `<main><div class="rw"><button class="b gr sm" onclick="S.chat=null;render()">← رجوع</button><span><b>${esc(nameOf(o))}</b> <span class="mut">${rateOf(o)}</span></span></div>
+  <div class="mut" style="margin:8px 0">${p?esc(p.from_city)+' ← '+esc(p.to_city)+' · '+esc(fmt(p.depart_at)):'الإعلان غير متاح'}</div>
+  <div id="msgs" class="card">${msgsHTML(c.id)}</div><div class="cin"><input id="cin" class="in" type="text" maxlength="2000" aria-label="رسالة" placeholder="اكتب رسالتك" onkeydown="if(event.key==='Enter')send()"><button class="b k sm" onclick="send()">إرسال</button></div></main>`}
+ const L=[...S.convs].sort((a,b)=>new Date((S.last[b.id]||b).created_at)-new Date((S.last[a.id]||a).created_at));
+ return `<main>${L.length?L.map(c=>{const p=S.cposts[c.post_id],l=S.last[c.id],o=other(c);return `<div class="card th" onclick="openChat(${c.id})"><div class="rw"><b>${esc(nameOf(o))}</b>${isUnread(c)?'<span class="dt"></span>':''}</div><div class="mut">${p?esc(p.from_city)+' ← '+esc(p.to_city):'إعلان غير متاح'}</div><div>${l?esc(String(l.body).slice(0,80)):'لا رسائل بعد'}</div></div>`}).join(''):'<div class="card mut">لا توجد محادثات بعد. اضغط «احجز» أو «اعرض» على أي إعلان لتبدأ.</div>'}</main>`}
+async function loadConvs(){
+ const {data:cv,error}=await sb.from('conversations').select('id,post_id,poster_id,inquirer_id,created_at').order('created_at',{ascending:false});
+ if(error){toast(errMsg(error));return}
+ S.convs=cv||[];if(!S.convs.length){render();return}
+ const ids=S.convs.map(c=>c.id),pids=[...new Set(S.convs.map(c=>c.post_id).filter(Boolean))],people=[...new Set(S.convs.flatMap(c=>[c.poster_id,c.inquirer_id]))];
+ const [pp,pr,rt,ms]=await Promise.all([
+  pids.length?sb.from('posts').select('*').in('id',pids):Promise.resolve({data:[]}),
+  sb.from('public_profiles').select('id,display_name').in('id',people),
+  sb.from('user_ratings').select('user_id,avg_stars,ratings_count').in('user_id',people),
+  sb.from('messages').select('id,conversation_id,sender_id,body,created_at').in('conversation_id',ids).order('created_at',{ascending:false}).limit(300)]);
+ S.cposts={};(pp.data||[]).forEach(x=>S.cposts[x.id]=x);
+ (pr.data||[]).forEach(x=>S.authors[x.id]=x.display_name);(rt.data||[]).forEach(x=>S.rates[x.user_id]=x);
+ (ms.data||[]).forEach(m=>{if(!S.last[m.conversation_id]||S.last[m.conversation_id].id<m.id)S.last[m.conversation_id]=m});
+ if(!(S.tab==='chats'&&S.chat))render()}
+async function loadMsgs(cid){const {data,error}=await sb.from('messages').select('id,conversation_id,sender_id,body,created_at').eq('conversation_id',cid).order('created_at',{ascending:true}).limit(500);
+ if(error){toast(errMsg(error));return}
+ S.msgs[cid]=data||[];const l=S.msgs[cid][S.msgs[cid].length-1];if(l){S.last[cid]=l;seenUp(cid,l.id)}if(S.chat===cid)updMsgs()}
+async function openChat(cid){S.chat=cid;S.tab='chats';render();window.scrollTo(0,0);await loadMsgs(cid)}
+function addMsg(m){const a=S.msgs[m.conversation_id]=S.msgs[m.conversation_id]||[];if(a.some(x=>x.id===m.id))return;a.push(m);
+ if(!S.last[m.conversation_id]||S.last[m.conversation_id].id<m.id)S.last[m.conversation_id]=m;
+ const open=S.chat===m.conversation_id&&S.tab==='chats';if(m.sender_id===S.user.id||open)seenUp(m.conversation_id,m.id);if(open)updMsgs()}
+async function send(){const i=document.getElementById('cin');if(!i||S.sending)return;const t=i.value.trim();if(!t)return;S.sending=true;
+ const {data,error}=await sb.from('messages').insert({conversation_id:S.chat,sender_id:S.user.id,body:t}).select('id,conversation_id,sender_id,body,created_at').single();S.sending=false;
+ if(error){toast(errMsg(error));return}
+ i.value='';addMsg(data)}
+function subscribe(){if(S.ch||!S.user)return;
+ S.ch=sb.channel('darb-msgs').on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},async pl=>{const m=pl.new;
+  if(!S.convs.some(c=>c.id===m.conversation_id))await loadConvs();
+  addMsg(m);const open=S.tab==='chats'&&S.chat===m.conversation_id;
+  if(m.sender_id!==S.user.id&&!open){toast('💬 رسالة جديدة');if(!(S.tab==='chats'&&S.chat))render()}}).subscribe()}
+async function book(id){const p=S.posts.find(x=>x.id===id);if(!p||S.bookBusy)return;S.bookBusy=true;toast('جارٍ فتح المحادثة…');
+ const {data,error}=await sb.rpc('start_conversation',{p_post:id});
+ if(error){S.bookBusy=false;return toast(errMsg(error))}
+ const cid=Number(data);
+ if(!S.convs.some(c=>c.id===cid))await loadConvs();
+ await loadMsgs(cid);
+ if(!(S.msgs[cid]||[]).length){const nm=S.authors[p.author_id]||'',f=p.from_city,t2=p.to_city;
+  const t=p.type==='driver'?`مرحبًا ${nm}، أرغب بحجز مقعد في رحلتك من ${f} إلى ${t2}.`:p.type==='rider'?`مرحبًا ${nm}، لدي سيارة ويمكنني توصيلك من ${f} إلى ${t2}.`:`مرحبًا ${nm}، أستطيع توصيل أمانتك من ${f} إلى ${t2}.`;
+  const r=await sb.from('messages').insert({conversation_id:cid,sender_id:S.user.id,body:t}).select('id,conversation_id,sender_id,body,created_at').single();
+  if(r.error)toast(errMsg(r.error));else addMsg(r.data)}
+ S.bookBusy=false;S.chat=cid;S.tab='chats';render();window.scrollTo(0,0)}
 function postForm(){const f=S.f,bz=S.busy?'disabled':'';
  return `<main><div class="card"><div class="chips" style="padding:0 0 6px">${[['driver','لدي رحلة'],['rider','أبحث عن سيارة'],['amana','لدي طرد']].map(([k,l])=>`<button class="chip ${f.type===k?'on':''}" onclick="S.f.type='${k}';render()">${l}</button>`).join('')}</div>
  <label for="fr">من (المدينة)</label><input id="fr" class="in" type="text" maxlength="60" value="${esc(f.from)}" oninput="S.f.from=this.value">
@@ -218,14 +275,15 @@ function render(){const a=document.getElementById('app');
  if(S.prof&&S.prof.banned)return a.innerHTML=bannedView();
  const V={home,services,mine,chats,more,post:postForm,admin},sub={home:'طريقك لكل مشوار',services:'الخدمات',mine:'طلباتي',chats:'المحادثات',more:'المزيد',post:S.edit?'تعديل الإعلان':'إعلان جديد',admin:'لوحة الإدارة'};
  const body=(V[S.tab]||home)();
- a.innerHTML=hdr(sub[S.tab])+body+nav()+(['home','mine'].includes(S.tab)?'<button class="fab" onclick="newPost()">+ أنشئ إعلانًا</button>':'')}
+ a.innerHTML=hdr(sub[S.tab])+body+nav()+(['home','mine'].includes(S.tab)?'<button class="fab" onclick="newPost()">+ أنشئ إعلانًا</button>':'');if(S.tab==='chats'&&S.chat)updMsgs()}
 render();
 (async()=>{
  if(!sb)return;
  sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&S.user){S.user=null;S.step='phone';render()}});
  try{const {data}=await sb.auth.getSession();if(data&&data.session)await afterLogin(data.session);else{S.boot=false;render()}}catch(e){S.boot=false;S.err=errMsg(e);render()}
 })();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.user&&S.step==='done'&&!S.busy&&!['post'].includes(S.tab))loadPosts(true)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.user&&S.step==='done'&&!S.busy&&!['post'].includes(S.tab)&&!(S.tab==='chats'&&S.chat)){loadPosts(true);loadConvs()}});
+setInterval(()=>{if(!S.user||S.step!=='done'||document.hidden)return;if(S.tab==='chats'){S.chat?loadMsgs(S.chat):loadConvs()}},12000);
 </script>
 </body>
 </html>
