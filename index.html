@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffc20a">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <style>
 :root{--y:#ffc20a;--k:#111;--bg:#f4f4f4;--card:#fff;--ink:#141414;--mute:#6b6b6b;--line:#e1e1e1;--g:#1f8a4c;--grey:#ececec;--bad:#c2410c;--shadow:0 2px 10px rgba(0,0,0,.07);--me:#fff0b8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);color-scheme:light}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121212;--card:#1d1d1d;--ink:#f3f3f3;--mute:#a1a1a1;--line:#333;--grey:#2b2b2b;--k:#000;--shadow:none;--me:#4a3d0a;--bad:#fb923c;color-scheme:dark}}
@@ -52,11 +53,13 @@ label{display:block;font-weight:700;margin:14px 0 6px;font-size:15px}label.ck{di
 #toast{position:fixed;inset:auto 16px calc(90px + env(safe-area-inset-bottom,0px)) 16px;max-width:448px;margin:0 auto;background:#111;color:var(--y);padding:12px;border-radius:14px;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}#toast.show{opacity:1}
 
 .b:disabled{opacity:.55;cursor:default}
+#map{height:240px;border-radius:12px;margin-top:8px;position:relative;z-index:0;isolation:isolate}
 </style>
 </head>
 <body>
 <div id="app"></div><div id="toast" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const CFG={url:'https://ugyxbkkloflfnayufycj.supabase.co',key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVneXhia2tsb2ZsZm5heXVmeWNqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3NjYyNjIsImV4cCI6MjExMzM0MjI2Mn0.v6Rnw8PqjyDij9jTOM-jHQExu9n2BQ8032DBE9CpHFU'};
 let sb=null;try{sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}})}catch(e){console.error(e)}
@@ -77,7 +80,7 @@ function errMsg(e){const m=(e&&e.message)||String(e);
  if(/failed to fetch|network/i.test(m))return 'لا يوجد اتصال بالإنترنت';
  return 'تعذّر تنفيذ العملية: '+m}
 const blank=()=>{const d=new Date();d.setDate(d.getDate()+1);d.setHours(8,0,0,0);return {type:'driver',from:'',to:'',when:toLocal(d),seats:3,price:'',pay:'any',note:'',parcels:true,showPhone:true,img:null}};
-const S={boot:true,user:null,prof:null,admin:false,step:'phone',phone:'',e164:'',otp:'',name:'',err:'',busy:false,tab:'home',filter:'all',q:'',posts:[],authors:{},rates:{},rep:{},reported:{},cfg:{},banned:[],ann:null,f:blank(),edit:null,cf:null,call:null,loading:false,convs:[],cposts:{},msgs:{},last:{},seen:{},chat:null,ch:null,sending:false,bookBusy:false,notes:[],rated:{},rateOpen:null,showRules:false,fb:[],fbf:{kind:'idea',text:''},fbAll:[],rulesDraft:null};
+const S={boot:true,user:null,prof:null,admin:false,step:'phone',phone:'',e164:'',otp:'',name:'',err:'',busy:false,tab:'home',filter:'all',q:'',posts:[],authors:{},rates:{},rep:{},reported:{},cfg:{},banned:[],ann:null,f:blank(),edit:null,cf:null,call:null,loading:false,convs:[],cposts:{},msgs:{},last:{},seen:{},chat:null,ch:null,sending:false,bookBusy:false,notes:[],rated:{},rateOpen:null,showRules:false,fb:[],fbf:{kind:'idea',text:''},fbAll:[],rulesDraft:null,deals:{},locs:{},geo:null,map:null,mapEl:null,mk:null,dsig:''};
 function toast(m){const e=document.getElementById('toast');e.textContent=m;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2600)}
 const isMine=id=>{const p=S.posts.find(x=>x.id===id);return !!p&&p.author_id===S.user.id};
 /* ---------- الدخول ---------- */
@@ -114,7 +117,7 @@ async function saveName(){const n=S.name.trim();if(n.length<2){S.err='اكتب �
  S.busy=true;S.err='';render();const {error}=await sb.from('profiles').update({display_name:n}).eq('id',S.user.id);S.busy=false;
  if(error){S.err=errMsg(error);return render()}
  S.prof.display_name=n;S.step='done';await refresh()}
-async function logout(){if(S.ch){sb.removeChannel(S.ch);S.ch=null}await sb.auth.signOut();Object.assign(S,{user:null,prof:null,admin:false,step:'phone',otp:'',err:'',tab:'home',posts:[],f:blank(),edit:null,convs:[],msgs:{},last:{},chat:null,notes:[],rated:{}});render()}
+async function logout(){stopGeo();if(S.ch){sb.removeChannel(S.ch);S.ch=null}await sb.auth.signOut();Object.assign(S,{user:null,prof:null,admin:false,step:'phone',otp:'',err:'',tab:'home',posts:[],f:blank(),edit:null,convs:[],msgs:{},last:{},chat:null,notes:[],rated:{},deals:{},locs:{}});render()}
 /* ---------- البيانات ---------- */
 async function loadCfg(){const {data}=await sb.from('app_config').select('key,value');S.cfg={};(data||[]).forEach(x=>S.cfg[x.key]=x.value)}
 async function loadPosts(quiet){if(!quiet){S.loading=true;render()}
@@ -128,7 +131,7 @@ async function loadPosts(quiet){if(!quiet){S.loading=true;render()}
  S.authors[S.user.id]=S.name;
  if(S.admin){const rp=await sb.from('reports').select('post_id');S.rep={};(rp.data||[]).forEach(x=>S.rep[x.post_id]=(S.rep[x.post_id]||0)+1)}
  S.loading=false;render()}
-async function refresh(quiet){await loadCfg();await loadPosts(quiet);await loadConvs();await loadNotes();subscribe()}
+async function refresh(quiet){await loadCfg();await loadPosts(quiet);await loadConvs();await loadDeals();await loadNotes();subscribe()}
 async function loadAdmin(){const [b,f]=await Promise.all([sb.from('profiles').select('id,display_name,phone').eq('banned',true),sb.from('feedback').select('id,user_id,kind,body,status,created_at').order('created_at',{ascending:false}).limit(50)]);
  S.banned=b.data||[];S.fbAll=f.data||[];
  const ids=[...new Set(S.fbAll.map(x=>x.user_id))].filter(i=>!S.authors[i]);
@@ -185,7 +188,7 @@ function chats(){
  if(c){const p=S.cposts[c.post_id],o=other(c);
   return `<main><div class="rw"><button class="b gr sm" onclick="S.chat=null;render()">← رجوع</button><span><b>${esc(nameOf(o))}</b> <span class="mut">${rateOf(o)}</span></span></div>
   <div class="mut" style="margin:8px 0">${p?esc(p.from_city)+' ← '+esc(p.to_city)+' · '+esc(fmt(p.depart_at)):'الإعلان غير متاح'}</div>
-  <div id="rate">${rateHTML(c)}</div><div id="msgs" class="card">${msgsHTML(c.id)}</div><div class="cin"><input id="cin" class="in" type="text" maxlength="2000" aria-label="رسالة" placeholder="اكتب رسالتك" onkeydown="if(event.key==='Enter')send()"><button class="b k sm" onclick="send()">إرسال</button></div></main>`}
+  <div id="rate">${rateHTML(c)}</div><div id="deal">${dealPanel(c)}</div><div id="msgs" class="card">${msgsHTML(c.id)}</div><div class="cin"><input id="cin" class="in" type="text" maxlength="2000" aria-label="رسالة" placeholder="اكتب رسالتك" onkeydown="if(event.key==='Enter')send()"><button class="b k sm" onclick="send()">إرسال</button></div></main>`}
  const L=[...S.convs].sort((a,b)=>new Date((S.last[b.id]||b).created_at)-new Date((S.last[a.id]||a).created_at));
  return `<main>${L.length?L.map(c=>{const p=S.cposts[c.post_id],l=S.last[c.id],o=other(c);return `<div class="card th" onclick="openChat(${c.id})"><div class="rw"><b>${esc(nameOf(o))}</b>${isUnread(c)?'<span class="dt"></span>':''}</div><div class="mut">${p?esc(p.from_city)+' ← '+esc(p.to_city):'إعلان غير متاح'}</div><div>${l?esc(String(l.body).slice(0,80)):'لا رسائل بعد'}</div></div>`}).join(''):'<div class="card mut">لا توجد محادثات بعد. اضغط «احجز» أو «اعرض» على أي إعلان لتبدأ.</div>'}</main>`}
 async function loadConvs(){
@@ -218,7 +221,7 @@ function subscribe(){if(S.ch||!S.user)return;
  S.ch=sb.channel('darb-msgs').on('postgres_changes',{event:'INSERT',schema:'public',table:'messages'},async pl=>{const m=pl.new;
   if(!S.convs.some(c=>c.id===m.conversation_id))await loadConvs();
   addMsg(m);const open=S.tab==='chats'&&S.chat===m.conversation_id;
-  if(m.sender_id!==S.user.id&&!open&&!(S.tab==='chats'&&S.chat))render()}).on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications',filter:'user_id=eq.'+S.user.id},pl=>onNote(pl.new)).subscribe()}
+  if(m.sender_id!==S.user.id&&!open&&!(S.tab==='chats'&&S.chat))render()}).on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications',filter:'user_id=eq.'+S.user.id},pl=>onNote(pl.new)).on('postgres_changes',{event:'*',schema:'public',table:'deals'},()=>loadDeals()).on('postgres_changes',{event:'*',schema:'public',table:'parcel_locations'},pl=>onLoc(pl)).subscribe()}
 async function book(id){const p=S.posts.find(x=>x.id===id);if(!p||S.bookBusy)return;S.bookBusy=true;toast('جارٍ فتح المحادثة…');
  const {data,error}=await sb.rpc('start_conversation',{p_post:id});
  if(error){S.bookBusy=false;return toast(errMsg(error))}
@@ -304,6 +307,60 @@ async function rate(n){const c=S.convs.find(x=>x.id===S.chat),o=other(c);
  if(error&&error.code!=='23505'){S.rateOpen=null;updRate();return toast(errMsg(error))}
  S.rated[c.id]=true;S.rateOpen=null;toast('شكرًا على تقييمك');updRate();
  const r=await sb.from('user_ratings').select('user_id,avg_stars,ratings_count').eq('user_id',o);(r.data||[]).forEach(x=>S.rates[x.user_id]=x)}
+/* ---------- اتفاق التوصيل وتتبع الطرد ---------- */
+function dealPanel(c){const p=S.cposts[c.post_id];if(!p||p.type==='rider')return '';const d=S.deals[c.id];
+ if(!d)return `<div class="note" style="margin:0 0 8px">اتفقتما على توصيل أمانة؟ اقترح الاتفاق لتتمكنا من طلب تتبع الطرد.<br><button class="b k sm" style="margin-top:8px" onclick="dealAct('propose',${c.id})">اقتراح اتفاق توصيل أمانة</button></div>`;
+ const me=S.user.id,own=d.owner_id===me;
+ if(d.status==='cancelled')return `<div class="note" style="margin:0 0 8px">أُلغي الاتفاق. <button class="b k sm" style="margin-top:8px" onclick="dealAct('propose',${c.id})">اقتراح اتفاق جديد</button></div>`;
+ if(d.status==='proposed')return d.proposed_by===me?`<div class="note" style="margin:0 0 8px">بانتظار موافقة الطرف الآخر على الاتفاق…<div class="bt"><button class="b gr sm" onclick="dealAct('cancel',${d.id})">إلغاء</button></div></div>`:`<div class="note" style="margin:0 0 8px">اقترح عليك ${esc(nameOf(other(c)))} اتفاق توصيل أمانة.<div class="bt"><button class="b k sm" onclick="dealAct('accept',${d.id})">موافقة</button><button class="b gr sm" onclick="dealAct('cancel',${d.id})">رفض</button></div></div>`;
+ const ts=d.tracking_status;let b='';
+ if(ts==='none')b=own?`<div class="mut">تتبع الطرد يحتاج إلى موافقة السائق.</div><button class="b k sm" style="margin-top:8px" onclick="dealAct('reqTrk',${d.id})">طلب تتبع الطرد</button>`:`<div class="mut">يستطيع صاحب الطرد طلب تتبع طرده، والقرار لك: تسمح أو ترفض.</div>`;
+ else if(ts==='requested')b=own?`<div class="note">بانتظار موافقة السائق على التتبع…</div>`:`<div class="note">صاحب الطرد يطلب تتبع الطرد. هل تسمح له برؤية موقع الطرد؟<div class="bt"><button class="b k sm" onclick="dealAct('allow',${d.id})">سماح</button><button class="b gr sm" onclick="dealAct('deny',${d.id})">رفض</button></div></div>`;
+ else if(ts==='denied')b=own?`<div class="note">رفض السائق تتبع الطرد.</div><button class="b gr sm" style="margin-top:8px" onclick="dealAct('reqTrk',${d.id})">طلب مرة أخرى</button>`:`<div class="note">رفضتَ التتبع.</div><button class="b gr sm" style="margin-top:8px" onclick="dealAct('allow',${d.id})">غيّرتُ رأيي، سماح</button>`;
+ else b=own?(d.sharing?`<div id="map"></div><div class="mut" id="mapinfo">${locInfo(d)}</div>`:'<div class="note">السائق أوقف مشاركة الموقع مؤقتًا.</div>')
+  :`<label class="ck" style="margin:10px 0 0"><input type="checkbox" ${d.sharing?'checked':''} onchange="dealAct('share',${d.id},this.checked)"> أشارك موقع الطرد مع صاحبه</label><div class="mut">${d.sharing?'📍 الموقع يُرسل كل بضع ثوانٍ. أبقِ التطبيق مفتوحًا والشاشة مضاءة.':'المشاركة متوقفة.'}</div><div class="bt"><button class="b gr sm" onclick="dealAct('deny',${d.id})">إلغاء السماح بالتتبع</button></div>`;
+ return `<div class="card" style="padding:14px"><div class="rw"><b>📍 تتبع الطرد</b><span class="tag">✅ تم الاتفاق</span></div>${b}<div class="bt"><button class="b gr sm" onclick="dealAct('cancel',${d.id})">إلغاء الاتفاق</button></div></div>`}
+function locInfo(d){const l=S.locs[d.id];return l?`آخر تحديث: ${tm(l.updated_at)}`:'بانتظار وصول أول موقع من السائق…'}
+function dealSig(){const c=S.chat&&S.convs.find(x=>x.id===S.chat);if(!c)return '';const d=S.deals[c.id];return d?[d.status,d.tracking_status,d.sharing,d.proposed_by].join('|'):'none'}
+function updDealPanel(force){if(S.tab!=='chats'||!S.chat)return;const sig=dealSig();if(!force&&sig===S.dsig)return;S.dsig=sig;const e=document.getElementById('deal'),c=S.convs.find(x=>x.id===S.chat);if(e&&c){e.innerHTML=dealPanel(c);initMap()}}
+async function dealAct(k,id,arg){let r;
+ if(k==='propose')r=await sb.rpc('propose_deal',{p_conv:id});
+ else if(k==='accept')r=await sb.rpc('accept_deal',{p_deal:id});
+ else if(k==='cancel')r=await sb.rpc('cancel_deal',{p_deal:id});
+ else if(k==='reqTrk')r=await sb.rpc('request_tracking',{p_deal:id});
+ else if(k==='allow')r=await sb.rpc('answer_tracking',{p_deal:id,p_allow:true});
+ else if(k==='deny')r=await sb.rpc('answer_tracking',{p_deal:id,p_allow:false});
+ else if(k==='share')r=await sb.rpc('set_sharing',{p_deal:id,p_on:!!arg});
+ if(r&&r.error)return toast(errMsg(r.error));
+ await loadDeals()}
+async function loadDeals(){const {data,error}=await sb.from('deals').select('id,conversation_id,owner_id,driver_id,proposed_by,status,sharing,tracking_status');
+ if(error)return;S.deals={};(data||[]).forEach(d=>S.deals[d.conversation_id]=d);
+ syncShare();await loadLocs();updDealPanel();updMap()}
+async function loadLocs(){const ids=Object.values(S.deals).filter(d=>d.owner_id===S.user.id&&d.status==='agreed'&&d.sharing).map(d=>d.id);
+ if(!ids.length){S.locs={};return}
+ const {data}=await sb.from('parcel_locations').select('deal_id,lat,lng,updated_at').in('deal_id',ids);S.locs={};(data||[]).forEach(x=>S.locs[x.deal_id]=x)}
+function onLoc(pl){if(pl.eventType==='DELETE'){const o=pl.old&&pl.old.deal_id;if(o!=null)delete S.locs[o]}else if(pl.new&&pl.new.deal_id!=null)S.locs[pl.new.deal_id]=pl.new;updMap()}
+function syncShare(){const act=Object.values(S.deals).find(d=>d.driver_id===S.user.id&&d.status==='agreed'&&d.tracking_status==='allowed'&&d.sharing);
+ if(act){if(S.geo&&S.geo.deal===act.id)return;stopGeo();startGeo(act.id)}else stopGeo()}
+function startGeo(did){if(!navigator.geolocation){toast('المتصفح لا يدعم تحديد الموقع');return}
+ let last=0;
+ const id=navigator.geolocation.watchPosition(async pos=>{const now=Date.now();if(now-last<8000)return;last=now;
+  const {error}=await sb.from('parcel_locations').upsert({deal_id:did,driver_id:S.user.id,lat:pos.coords.latitude,lng:pos.coords.longitude,updated_at:new Date().toISOString()});
+  if(error)console.error(error)},
+  err=>{toast(err.code===1?'لم تسمح للتطبيق بالوصول إلى الموقع، فتوقفت المشاركة':'تعذّر تحديد موقعك: '+err.message);if(err.code===1)sb.rpc('set_sharing',{p_deal:did,p_on:false}).then(()=>loadDeals())},
+  {enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+ S.geo={deal:did,id}}
+function stopGeo(){if(S.geo){try{navigator.geolocation.clearWatch(S.geo.id)}catch(e){}S.geo=null}}
+function initMap(){const c=S.chat&&S.convs.find(x=>x.id===S.chat),d=c&&S.deals[c.id],el=document.getElementById('map');
+ if(!el||!window.L||!d){if(S.map&&!document.getElementById('map')){try{S.map.remove()}catch(e){}S.map=null;S.mk=null;S.mapEl=null}return}
+ if(S.map&&S.mapEl!==el){try{S.map.remove()}catch(e){}S.map=null;S.mk=null}
+ if(!S.map){S.map=L.map(el,{zoomControl:true}).setView([32.89,13.18],9);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(S.map);S.mapEl=el;S.mk=null}
+ updMap(true)}
+function updMap(first){const c=S.chat&&S.convs.find(x=>x.id===S.chat),d=c&&S.deals[c.id];if(!d)return;
+ const info=document.getElementById('mapinfo');if(info)info.textContent=locInfo(d);
+ if(!S.map)return;const l=S.locs[d.id];if(!l)return;const ll=[l.lat,l.lng];
+ if(!S.mk)S.mk=L.marker(ll,{icon:L.divIcon({html:'<div style="font-size:32px;line-height:32px">📦</div>',className:'',iconSize:[32,32],iconAnchor:[16,16]})}).addTo(S.map);else S.mk.setLatLng(ll);
+ if(first||!S.mapMoved)S.map.setView(ll,14)}
 function more(){
  return `<main><div class="card"><b style="font-size:19px">${esc(S.name)}</b><div class="mut" dir="ltr" style="text-align:right">${esc(S.user.phone?(String(S.user.phone).startsWith('+')?S.user.phone:'+'+S.user.phone):'')}</div></div>
  <div class="card" style="padding:6px 18px"><button class="row2" onclick="go('fb')"><span>💡 اقتراحات وملاحظات</span><span>‹</span></button><button class="row2" onclick="S.showRules=!S.showRules;render()"><span>📜 قواعد الاستخدام</span><span>${S.showRules?'⌄':'‹'}</span></button>${S.showRules?`<p class="mut" style="margin:10px 0">${esc(S.cfg.rules_text||'احترم الآخرين، واكتب بيانات رحلتك بدقة، ولا تنشر ما يخالف القانون. للإدارة حق تعديل أو حذف أي إعلان مخالف.')}</p>`:''}${S.admin?`<button class="row2" onclick="go('admin')"><span>🛡️ لوحة الإدارة</span><span>‹</span></button>`:''}</div>
@@ -333,7 +390,7 @@ function render(){const a=document.getElementById('app');
  if(S.prof&&S.prof.banned)return a.innerHTML=bannedView();
  const V={home,services,mine,chats,more,post:postForm,admin,notes,fb:fbPage},sub={notes:'الإشعارات',fb:'اقتراحات وملاحظات',home:'طريقك لكل مشوار',services:'الخدمات',mine:'طلباتي',chats:'المحادثات',more:'المزيد',post:S.edit?'تعديل الإعلان':'إعلان جديد',admin:'لوحة الإدارة'};
  const body=(V[S.tab]||home)();
- a.innerHTML=hdr(sub[S.tab])+body+nav()+(['home','mine'].includes(S.tab)?'<button class="fab" onclick="newPost()">+ أنشئ إعلانًا</button>':'');if(S.tab==='chats'&&S.chat)updMsgs()}
+ a.innerHTML=hdr(sub[S.tab])+body+nav()+(['home','mine'].includes(S.tab)?'<button class="fab" onclick="newPost()">+ أنشئ إعلانًا</button>':'');if(S.tab==='chats'&&S.chat){updMsgs();S.dsig=dealSig();initMap()}}
 render();
 (async()=>{
  if(!sb)return;
@@ -341,7 +398,7 @@ render();
  try{const {data}=await sb.auth.getSession();if(data&&data.session)await afterLogin(data.session);else{S.boot=false;render()}}catch(e){S.boot=false;S.err=errMsg(e);render()}
 })();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.user&&S.step==='done'&&!S.busy&&!['post'].includes(S.tab)&&!(S.tab==='chats'&&S.chat)){loadPosts(true);loadConvs();loadNotes(true)}});
-setInterval(()=>{if(!S.user||S.step!=='done'||document.hidden)return;if(S.tab==='chats'){S.chat?loadMsgs(S.chat):loadConvs()}loadNotes(true)},12000);
+setInterval(()=>{if(!S.user||S.step!=='done'||document.hidden)return;if(S.tab==='chats'){S.chat?(loadMsgs(S.chat),loadDeals()):loadConvs()}loadNotes(true)},12000);
 </script>
 </body>
 </html>
