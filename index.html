@@ -76,8 +76,8 @@ function errMsg(e){const m=(e&&e.message)||String(e);
  if(/rate limit|too many|only request/i.test(m))return 'محاولات كثيرة، انتظر دقيقة ثم أعد المحاولة';
  if(/failed to fetch|network/i.test(m))return 'لا يوجد اتصال بالإنترنت';
  return 'تعذّر تنفيذ العملية: '+m}
-const blank=()=>{const d=new Date();d.setDate(d.getDate()+1);d.setHours(8,0,0,0);return {type:'driver',from:'',to:'',when:toLocal(d),seats:3,price:'',pay:'any',note:'',parcels:true,showPhone:true}};
-const S={boot:true,user:null,prof:null,admin:false,step:'phone',phone:'',e164:'',otp:'',name:'',err:'',busy:false,tab:'home',filter:'all',q:'',posts:[],authors:{},rates:{},rep:{},reported:{},cfg:{},banned:[],ann:null,f:blank(),edit:null,cf:null,call:null,loading:false,convs:[],cposts:{},msgs:{},last:{},seen:{},chat:null,ch:null,sending:false,bookBusy:false,notes:[],rated:{},rateOpen:null};
+const blank=()=>{const d=new Date();d.setDate(d.getDate()+1);d.setHours(8,0,0,0);return {type:'driver',from:'',to:'',when:toLocal(d),seats:3,price:'',pay:'any',note:'',parcels:true,showPhone:true,img:null}};
+const S={boot:true,user:null,prof:null,admin:false,step:'phone',phone:'',e164:'',otp:'',name:'',err:'',busy:false,tab:'home',filter:'all',q:'',posts:[],authors:{},rates:{},rep:{},reported:{},cfg:{},banned:[],ann:null,f:blank(),edit:null,cf:null,call:null,loading:false,convs:[],cposts:{},msgs:{},last:{},seen:{},chat:null,ch:null,sending:false,bookBusy:false,notes:[],rated:{},rateOpen:null,showRules:false,fb:[],fbf:{kind:'idea',text:''},fbAll:[],rulesDraft:null};
 function toast(m){const e=document.getElementById('toast');e.textContent=m;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2600)}
 const isMine=id=>{const p=S.posts.find(x=>x.id===id);return !!p&&p.author_id===S.user.id};
 /* ---------- الدخول ---------- */
@@ -129,15 +129,19 @@ async function loadPosts(quiet){if(!quiet){S.loading=true;render()}
  if(S.admin){const rp=await sb.from('reports').select('post_id');S.rep={};(rp.data||[]).forEach(x=>S.rep[x.post_id]=(S.rep[x.post_id]||0)+1)}
  S.loading=false;render()}
 async function refresh(quiet){await loadCfg();await loadPosts(quiet);await loadConvs();await loadNotes();subscribe()}
-async function loadAdmin(){const {data}=await sb.from('profiles').select('id,display_name,phone').eq('banned',true);S.banned=data||[];render()}
+async function loadAdmin(){const [b,f]=await Promise.all([sb.from('profiles').select('id,display_name,phone').eq('banned',true),sb.from('feedback').select('id,user_id,kind,body,status,created_at').order('created_at',{ascending:false}).limit(50)]);
+ S.banned=b.data||[];S.fbAll=f.data||[];
+ const ids=[...new Set(S.fbAll.map(x=>x.user_id))].filter(i=>!S.authors[i]);
+ if(ids.length){const r=await sb.from('public_profiles').select('id,display_name').in('id',ids);(r.data||[]).forEach(x=>S.authors[x.id]=x.display_name)}
+ render()}
 /* ---------- الهيكل ---------- */
 const badgeHTML=()=>{const n=S.notes.filter(x=>!x.read).length;return `الإشعارات${n?`<i>${n}</i>`:''}`};
 function updBadge(){const b=document.querySelector('.nb');if(b)b.innerHTML=badgeHTML()}
 function hdr(sub){return `<div class="hd"><div><h1>درب DP</h1><p>${sub}</p></div><button class="nb" onclick="go('notes')">${badgeHTML()}</button></div>`}
 const NV=[['home','الرئيسية'],['services','الخدمات'],['mine','طلباتي'],['chats','المحادثات'],['more','المزيد']];
-const PAR={home:'home',post:'home',services:'services',mine:'mine',chats:'chats',more:'more',admin:'more'};
+const PAR={home:'home',post:'home',services:'services',mine:'mine',chats:'chats',more:'more',admin:'more',fb:'more'};
 function nav(){const on=PAR[S.tab];return `<nav><div>${NV.map(([k,l])=>`<button class="${on===k?'on':''}" onclick="go('${k}')">${l}${k==='chats'&&S.convs.some(isUnread)?'<span class="dt"></span>':''}</button>`).join('')}</div></nav>`}
-function go(k){S.cf=null;S.call=null;S.err='';S.tab=k;render();window.scrollTo(0,0);if(k==='admin')loadAdmin();if(k==='notes')markNotes()}
+function go(k){S.cf=null;S.call=null;S.err='';S.tab=k;render();window.scrollTo(0,0);if(k==='admin')loadAdmin();if(k==='notes')markNotes();if(k==='fb')loadFb()}
 function newPost(){S.edit=null;S.f=blank();go('post')}
 function soon(){toast('الحجز عبر المحادثات سيُفعّل في الخطوة القادمة. تواصل الآن عبر واتساب أو الاتصال')}
 /* ---------- البطاقات ---------- */
@@ -154,7 +158,7 @@ function card(p,mode){const mine=p.author_id===S.user.id,nm=S.authors[p.author_i
  const ex=`${p.type!=='amana'&&p.note?esc(p.note)+' · ':''}الدفع: ${PAY[p.pay]}`,rc=S.rep[p.id]||0,who=mine?'أنت':`${esc(nm)} - ${rate}`;
  const side=(mode==='admin'||mine)?`${rc?`<span class="tag w">⚠ ${rc} بلاغ</span> `:''}${p.hidden?'<span class="tag w">مخفي</span>':''}`:`<button class="lnk" ${S.reported[p.id]?'disabled':''} onclick="report(${p.id})">${S.reported[p.id]?'تم الإبلاغ':'إبلاغ'}</button>`;
  return `<div class="card"><div class="top"><span class="tag">${TG[p.type]}</span><span class="mut">${esc(fmt(p.depart_at))}</span></div>
- <div class="rt">${esc(p.from_city)} ← ${esc(p.to_city)}</div><div class="rw"><span class="mut">${esc(det)}</span><span class="pr">${p.price?Number(p.price)+' د.ل':'بالاتفاق'}</span></div>
+ ${p.image_url?`<img src="${esc(p.image_url)}" alt="صورة الإعلان" loading="lazy" onclick="zoom(this.src)" style="width:100%;height:170px;object-fit:cover;border-radius:14px;margin-top:12px;cursor:zoom-in">`:''}<div class="rt">${esc(p.from_city)} ← ${esc(p.to_city)}</div><div class="rw"><span class="mut">${esc(det)}</span><span class="pr">${p.price?Number(p.price)+' د.ل':'بالاتفاق'}</span></div>
  <div class="mut" style="margin-top:4px">${ex}</div><div class="rw" style="margin-top:10px"><span class="mut">${who}</span><span>${side}</span></div>${acts(p,mode)}</div>`}
 function listHTML(){const q=S.q.trim();const L=S.posts.filter(p=>!p.hidden&&(S.filter==='all'||p.type===S.filter)&&(!q||(p.from_city+' '+p.to_city).includes(q)));
  if(S.loading&&!S.posts.length)return '<div class="card mut">جارٍ تحميل الإعلانات…</div>';
@@ -236,23 +240,37 @@ function postForm(){const f=S.f,bz=S.busy?'disabled':'';
  <label for="pr">السعر بالدينار (اختياري)</label><input id="pr" class="in" type="number" inputmode="numeric" min="0" value="${esc(f.price)}" oninput="S.f.price=this.value">
  <label for="py">الدفع</label><select id="py" class="in" onchange="S.f.pay=this.value">${Object.entries(PAY).map(([k,v])=>`<option value="${k}" ${f.pay===k?'selected':''}>${v}</option>`).join('')}</select>
  <label for="nt">${f.type==='amana'?'وصف الطرد':'ملاحظات'}</label><textarea id="nt" class="in" maxlength="1000" oninput="S.f.note=this.value">${esc(f.note)}</textarea>
+ <label>${f.type==='driver'?'صورة السيارة':f.type==='amana'?'صورة الطرد':'إرفاق صورة'} (اختياري)</label>${f.img?`<img src="${esc(f.img.prev||f.img.url)}" alt="الصورة المرفقة" style="width:100%;max-height:200px;object-fit:cover;border-radius:14px"><button class="b gr sm" style="margin-top:8px" onclick="S.f.img=null;render()">إزالة الصورة</button>`:`<input class="in" type="file" accept="image/*" aria-label="إرفاق صورة" onchange="pickImg(this)">`}
  <label class="ck"><input type="checkbox" ${f.showPhone?'checked':''} onchange="S.f.showPhone=this.checked"> أظهر رقمي للتواصل (اتصال وواتساب)</label>
  ${S.err?`<p class="err">${esc(S.err)}</p>`:''}<button class="b k full" ${bz} onclick="savePost()">${S.busy?'جارٍ الحفظ…':S.edit?'حفظ التعديل':'نشر الإعلان'}</button>${S.edit?`<button class="b gr full" style="margin-top:10px" ${bz} onclick="go('${S.admin&&!isMine(S.edit)?'admin':'mine'}')">إلغاء</button>`:''}</div></main>`}
+function compress(file){return new Promise((res,rej)=>{const rd=new FileReader();rd.onerror=()=>rej(new Error('read'));rd.onload=()=>{const im=new Image();im.onerror=()=>rej(new Error('img'));
+ im.onload=()=>{const k=Math.min(1,900/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);c.toBlob(b=>b?res({blob:b,prev:c.toDataURL('image/jpeg',0.6)}):rej(new Error('blob')),'image/jpeg',0.72)};im.src=rd.result};rd.readAsDataURL(file)})}
+async function pickImg(inp){const f=inp.files&&inp.files[0];if(!f)return;if(!/^image\//.test(f.type)){toast('اختر ملف صورة');return}
+ try{const r=await compress(f);S.f.img={blob:r.blob,prev:r.prev};render()}catch(e){toast('تعذّر قراءة الصورة، جرّب صورة أخرى')}}
+function removeImg(url){const i=String(url).indexOf('/post-images/');if(i<0)return;const path=decodeURIComponent(url.slice(i+13).split('?')[0]);sb.storage.from('post-images').remove([path]).then(()=>{})}
+function zoom(u){const d=document.createElement('div');d.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:50;display:flex;align-items:center;justify-content:center;cursor:zoom-out';d.onclick=()=>d.remove();const im=document.createElement('img');im.src=u;im.style.cssText='max-width:96%;max-height:90%;border-radius:12px';d.appendChild(im);document.body.appendChild(d)}
 async function savePost(){const f=S.f;
  if(!f.from.trim()||!f.to.trim()||!f.when){S.err='أكمل المدينتين والموعد';return render()}
  if(f.type==='amana'&&!f.note.trim()){S.err='اكتب وصفًا للطرد';return render()}
- const d={type:f.type,from_city:f.from.trim(),to_city:f.to.trim(),depart_at:new Date(f.when).toISOString(),seats:f.type==='amana'?null:+f.seats,price:f.price===''?null:+f.price,pay:f.pay,note:f.note.trim()||null,accepts_parcels:f.type==='driver'?!!f.parcels:false,show_phone:!!f.showPhone};
- const back=S.edit?(S.admin&&!isMine(S.edit)?'admin':'mine'):'home',wasEdit=S.edit;
+ const old=S.edit?S.posts.find(x=>x.id===S.edit):null;
  S.busy=true;S.err='';render();
+ let url=f.img?(f.img.url||null):null,uploaded=false;
+ if(f.img&&f.img.blob){const path=`${S.user.id}/${Date.now()}_${Math.random().toString(36).slice(2,8)}.jpg`;
+  const up=await sb.storage.from('post-images').upload(path,f.img.blob,{contentType:'image/jpeg'});
+  if(up.error){S.busy=false;S.err='تعذّر رفع الصورة: '+up.error.message;return render()}
+  url=sb.storage.from('post-images').getPublicUrl(path).data.publicUrl;uploaded=true}
+ const d={type:f.type,from_city:f.from.trim(),to_city:f.to.trim(),depart_at:new Date(f.when).toISOString(),seats:f.type==='amana'?null:+f.seats,price:f.price===''?null:+f.price,pay:f.pay,note:f.note.trim()||null,accepts_parcels:f.type==='driver'?!!f.parcels:false,show_phone:!!f.showPhone,image_url:url};
+ const back=S.edit?(S.admin&&!isMine(S.edit)?'admin':'mine'):'home',wasEdit=S.edit;
  const r=wasEdit?await sb.from('posts').update({...d,updated_at:new Date().toISOString()}).eq('id',wasEdit):await sb.from('posts').insert({...d,author_id:S.user.id});
  S.busy=false;
- if(r.error){S.err=errMsg(r.error);return render()}
+ if(r.error){if(uploaded)removeImg(url);S.err=errMsg(r.error);return render()}
+ if(old&&old.image_url&&old.image_url!==url)removeImg(old.image_url);
  toast(wasEdit?'تم حفظ التعديل':'تم نشر إعلانك');S.edit=null;S.tab=back;await loadPosts(true);window.scrollTo(0,0);if(back==='admin')loadAdmin()}
-function editPost(id){const p=S.posts.find(x=>x.id===id);S.edit=id;S.f={type:p.type,from:p.from_city,to:p.to_city,when:toLocal(p.depart_at),seats:p.seats||1,price:p.price??'',pay:p.pay,note:p.note||'',parcels:p.accepts_parcels,showPhone:p.show_phone};S.tab='post';S.cf=null;S.err='';render();window.scrollTo(0,0)}
+function editPost(id){const p=S.posts.find(x=>x.id===id);S.edit=id;S.f={type:p.type,from:p.from_city,to:p.to_city,when:toLocal(p.depart_at),seats:p.seats||1,price:p.price??'',pay:p.pay,note:p.note||'',parcels:p.accepts_parcels,showPhone:p.show_phone,img:p.image_url?{url:p.image_url}:null};S.tab='post';S.cf=null;S.err='';render();window.scrollTo(0,0)}
 async function del(id){if(S.cf!==id){S.cf=id;return render()}
- const {error}=await sb.from('posts').delete().eq('id',id);S.cf=null;
+ const old=S.posts.find(p=>p.id===id);const {error}=await sb.from('posts').delete().eq('id',id);S.cf=null;
  if(error){toast(errMsg(error));return render()}
- S.posts=S.posts.filter(p=>p.id!==id);toast('تم حذف الإعلان');render()}
+ if(old&&old.image_url)removeImg(old.image_url);S.posts=S.posts.filter(p=>p.id!==id);toast('تم حذف الإعلان');render()}
 async function report(id){const {error}=await sb.from('reports').insert({post_id:id,reporter_id:S.user.id});
  if(error&&error.code!=='23505'){return toast(errMsg(error))}
  S.reported[id]=true;toast('تم إرسال البلاغ للإدارة');render()}
@@ -288,10 +306,23 @@ async function rate(n){const c=S.convs.find(x=>x.id===S.chat),o=other(c);
  const r=await sb.from('user_ratings').select('user_id,avg_stars,ratings_count').eq('user_id',o);(r.data||[]).forEach(x=>S.rates[x.user_id]=x)}
 function more(){
  return `<main><div class="card"><b style="font-size:19px">${esc(S.name)}</b><div class="mut" dir="ltr" style="text-align:right">${esc(S.user.phone?(String(S.user.phone).startsWith('+')?S.user.phone:'+'+S.user.phone):'')}</div></div>
- <div class="card" style="padding:6px 18px">${S.cfg.rules_text?`<p class="mut" style="margin:10px 0">${esc(S.cfg.rules_text)}</p>`:''}${S.admin?`<button class="row2" onclick="go('admin')"><span>🛡️ لوحة الإدارة</span><span>‹</span></button>`:'<div class="mut" style="padding:12px 0">المزيد من الخيارات قريبًا.</div>'}</div>
+ <div class="card" style="padding:6px 18px"><button class="row2" onclick="go('fb')"><span>💡 اقتراحات وملاحظات</span><span>‹</span></button><button class="row2" onclick="S.showRules=!S.showRules;render()"><span>📜 قواعد الاستخدام</span><span>${S.showRules?'⌄':'‹'}</span></button>${S.showRules?`<p class="mut" style="margin:10px 0">${esc(S.cfg.rules_text||'احترم الآخرين، واكتب بيانات رحلتك بدقة، ولا تنشر ما يخالف القانون. للإدارة حق تعديل أو حذف أي إعلان مخالف.')}</p>`:''}${S.admin?`<button class="row2" onclick="go('admin')"><span>🛡️ لوحة الإدارة</span><span>‹</span></button>`:''}</div>
  <button class="b gr full" onclick="logout()">تسجيل الخروج</button></main>`}
+const FK={idea:'💡 اقتراح',bug:'🐞 مشكلة',complaint:'📣 شكوى'},FS={new:'جديد',doing:'قيد التنفيذ',done:'تم'};
+function fbPage(){return `<main><div class="card"><div class="mut">اقترح ميزة أو أبلغ عن مشكلة وستصل للإدارة</div>
+ <label for="fk">النوع</label><select id="fk" class="in" onchange="S.fbf.kind=this.value">${Object.entries(FK).map(([k,v])=>`<option value="${k}" ${S.fbf.kind===k?'selected':''}>${v}</option>`).join('')}</select>
+ <label for="ft">رسالتك</label><textarea id="ft" class="in" maxlength="2000" oninput="S.fbf.text=this.value">${esc(S.fbf.text)}</textarea><button class="b k full" ${S.busy?'disabled':''} onclick="sendFb()">إرسال</button></div>
+ ${S.fb.map(x=>`<div class="card"><div class="rw"><span class="tag">${FK[x.kind]}</span><span class="mut">${FS[x.status]}</span></div><p style="margin:8px 0 0">${esc(x.body)}</p></div>`).join('')}</main>`}
+async function loadFb(){const {data}=await sb.from('feedback').select('id,kind,body,status,created_at').eq('user_id',S.user.id).order('created_at',{ascending:false}).limit(30);S.fb=data||[];render()}
+async function sendFb(){const t=S.fbf.text.trim();if(t.length<3)return toast('اكتب رسالتك أولًا');S.busy=true;render();
+ const {error}=await sb.from('feedback').insert({user_id:S.user.id,kind:S.fbf.kind,body:t});S.busy=false;if(error){toast(errMsg(error));return render()}
+ S.fbf.text='';toast('وصلت رسالتك للإدارة');loadFb()}
+async function setFb(id,st){const {error}=await sb.from('feedback').update({status:st}).eq('id',id);if(error)return toast(errMsg(error));const x=S.fbAll.find(y=>y.id===id);if(x)x.status=st;render()}
+async function saveRules(){const v=(S.rulesDraft??S.cfg.rules_text??'').trim();const {error}=await sb.from('app_config').upsert({key:'rules_text',value:v});if(error)return toast(errMsg(error));S.cfg.rules_text=v;S.rulesDraft=null;toast('تم حفظ القواعد');render()}
 function admin(){const L=[...S.posts].sort((a,b)=>(S.rep[b.id]||0)-(S.rep[a.id]||0));
  return `<main><div class="card"><b>📢 إعلان عام للمستخدمين</b><div class="mut">يظهر أعلى صفحة الإعلانات لكل المستخدمين فورًا</div><input class="in" style="margin-top:8px" type="text" maxlength="300" aria-label="الإعلان العام" value="${esc(S.ann??S.cfg.announcement??'')}" oninput="S.ann=this.value"><button class="b k sm" style="margin-top:10px" onclick="saveAnn()">حفظ</button></div>
+ <div class="card"><b>📜 قواعد الاستخدام</b><div class="mut">تظهر للمستخدمين في «المزيد»</div><textarea class="in" style="margin-top:8px" maxlength="1500" aria-label="قواعد الاستخدام" oninput="S.rulesDraft=this.value">${esc(S.rulesDraft??S.cfg.rules_text??'')}</textarea><button class="b k sm" style="margin-top:10px" onclick="saveRules()">حفظ</button></div>
+ <h2 class="h2">الاقتراحات والملاحظات (${S.fbAll.filter(x=>x.status!=='done').length} مفتوحة)</h2>${S.fbAll.length?S.fbAll.map(x=>`<div class="card"><div class="rw"><span class="tag">${FK[x.kind]}</span><span class="mut">${esc(nameOf(x.user_id))} · ${FS[x.status]}</span></div><p style="margin:8px 0 0">${esc(x.body)}</p><div class="bt" style="flex-wrap:wrap">${Object.entries(FS).map(([k,v])=>`<button class="b ${x.status===k?'k':'gr'} sm" onclick="setFb(${x.id},'${k}')">${v}</button>`).join('')}</div></div>`).join(''):'<div class="card mut">لا توجد رسائل بعد.</div>'}
  <h2 class="h2">كل الإعلانات (الأكثر بلاغات أولًا)</h2>${L.length?L.map(p=>card(p,'admin')).join(''):'<div class="card mut">لا توجد إعلانات.</div>'}
  ${S.banned.length?`<h2 class="h2">المحظورون</h2>${S.banned.map(u=>`<div class="card rw"><span>${esc(u.display_name||u.phone||u.id)}</span><button class="b gr sm" onclick="unban('${u.id}')">رفع الحظر</button></div>`).join('')}`:''}</main>`}
 function render(){const a=document.getElementById('app');
@@ -300,7 +331,7 @@ function render(){const a=document.getElementById('app');
  if(!S.user)return a.innerHTML=login();
  if(S.step==='name')return a.innerHTML=nameView();
  if(S.prof&&S.prof.banned)return a.innerHTML=bannedView();
- const V={home,services,mine,chats,more,post:postForm,admin,notes},sub={notes:'الإشعارات',home:'طريقك لكل مشوار',services:'الخدمات',mine:'طلباتي',chats:'المحادثات',more:'المزيد',post:S.edit?'تعديل الإعلان':'إعلان جديد',admin:'لوحة الإدارة'};
+ const V={home,services,mine,chats,more,post:postForm,admin,notes,fb:fbPage},sub={notes:'الإشعارات',fb:'اقتراحات وملاحظات',home:'طريقك لكل مشوار',services:'الخدمات',mine:'طلباتي',chats:'المحادثات',more:'المزيد',post:S.edit?'تعديل الإعلان':'إعلان جديد',admin:'لوحة الإدارة'};
  const body=(V[S.tab]||home)();
  a.innerHTML=hdr(sub[S.tab])+body+nav()+(['home','mine'].includes(S.tab)?'<button class="fab" onclick="newPost()">+ أنشئ إعلانًا</button>':'');if(S.tab==='chats'&&S.chat)updMsgs()}
 render();
