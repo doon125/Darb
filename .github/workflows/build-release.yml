@@ -1,0 +1,45 @@
+name: Build Release AAB
+on:
+  workflow_dispatch:
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Prepare web files and icons
+        run: |
+          mkdir -p www assets
+          cp index.html www/index.html
+          cp icon-only.png icon-foreground.png icon-background.png assets/
+      - run: npm install
+      - run: npx cap add android
+      - run: npx @capacitor/assets generate --android
+      - name: Android permissions
+        run: |
+          sed -i 's#<application#<uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.location.gps" android:required="false" />\n    <application#' android/app/src/main/AndroidManifest.xml
+      - run: npx cap sync android
+      - name: Signing key and version
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/upload.p12"
+          keytool -list -storetype PKCS12 -keystore "$RUNNER_TEMP/upload.p12" -storepass "$KS_PASS"
+          python3 patch-gradle.py
+      - name: Build signed AAB
+        env:
+          KS_PATH: ${{ runner.temp }}/upload.p12
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: cd android && chmod +x gradlew && ./gradlew bundleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: darb-aab
+          path: android/app/build/outputs/bundle/release/app-release.aab
