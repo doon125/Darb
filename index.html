@@ -80,7 +80,7 @@ function errMsg(e){const m=(e&&e.message)||String(e);
  if(/failed to fetch|network/i.test(m))return 'لا يوجد اتصال بالإنترنت';
  return 'تعذّر تنفيذ العملية: '+m}
 const blank=()=>{const d=new Date();d.setDate(d.getDate()+1);d.setHours(8,0,0,0);return {type:'driver',from:'',to:'',when:toLocal(d),seats:3,price:'',pay:'any',note:'',parcels:true,showPhone:true,img:null}};
-const S={boot:true,user:null,prof:null,admin:false,step:'phone',phone:'',e164:'',otp:'',name:'',err:'',busy:false,tab:'home',filter:'all',q:'',posts:[],authors:{},rates:{},rep:{},reported:{},cfg:{},banned:[],ann:null,f:blank(),edit:null,cf:null,call:null,loading:false,convs:[],cposts:{},msgs:{},last:{},seen:{},chat:null,ch:null,sending:false,bookBusy:false,notes:[],rated:{},rateOpen:null,showRules:false,fb:[],fbf:{kind:'idea',text:''},fbAll:[],rulesDraft:null,deals:{},locs:{},geo:null,map:null,mapEl:null,mk:null,dsig:''};
+const S={boot:true,user:null,prof:null,admin:false,step:'phone',phone:'',e164:'',otp:'',name:'',err:'',busy:false,tab:'home',filter:'all',q:'',posts:[],authors:{},rates:{},rep:{},reported:{},cfg:{},banned:[],ann:null,f:blank(),edit:null,cf:null,call:null,loading:false,convs:[],cposts:{},msgs:{},last:{},seen:{},chat:null,ch:null,sending:false,bookBusy:false,notes:[],rated:{},rateOpen:null,showRules:false,fb:[],fbf:{kind:'idea',text:''},fbAll:[],rulesDraft:null,deals:{},locs:{},geo:null,map:null,mapEl:null,mk:null,dsig:'',delConfirm:false};
 function toast(m){const e=document.getElementById('toast');e.textContent=m;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2600)}
 const isMine=id=>{const p=S.posts.find(x=>x.id===id);return !!p&&p.author_id===S.user.id};
 /* ---------- الدخول ---------- */
@@ -144,7 +144,7 @@ function hdr(sub){return `<div class="hd"><div><h1>درب DP</h1><p>${sub}</p></
 const NV=[['home','الرئيسية'],['services','الخدمات'],['mine','طلباتي'],['chats','المحادثات'],['more','المزيد']];
 const PAR={home:'home',post:'home',services:'services',mine:'mine',chats:'chats',more:'more',admin:'more',fb:'more'};
 function nav(){const on=PAR[S.tab];return `<nav><div>${NV.map(([k,l])=>`<button class="${on===k?'on':''}" onclick="go('${k}')">${l}${k==='chats'&&S.convs.some(isUnread)?'<span class="dt"></span>':''}</button>`).join('')}</div></nav>`}
-function go(k){S.cf=null;S.call=null;S.err='';S.tab=k;render();window.scrollTo(0,0);if(k==='admin')loadAdmin();if(k==='notes')markNotes();if(k==='fb')loadFb()}
+function go(k){S.cf=null;S.delConfirm=false;S.call=null;S.err='';S.tab=k;render();window.scrollTo(0,0);if(k==='admin')loadAdmin();if(k==='notes')markNotes();if(k==='fb')loadFb()}
 function newPost(){S.edit=null;S.f=blank();go('post')}
 function soon(){toast('الحجز عبر المحادثات سيُفعّل في الخطوة القادمة. تواصل الآن عبر واتساب أو الاتصال')}
 /* ---------- البطاقات ---------- */
@@ -363,8 +363,9 @@ function updMap(first){const c=S.chat&&S.convs.find(x=>x.id===S.chat),d=c&&S.dea
  if(first||!S.mapMoved)S.map.setView(ll,14)}
 function more(){
  return `<main><div class="card"><b style="font-size:19px">${esc(S.name)}</b><div class="mut" dir="ltr" style="text-align:right">${esc(S.user.phone?(String(S.user.phone).startsWith('+')?S.user.phone:'+'+S.user.phone):'')}</div></div>
- <div class="card" style="padding:6px 18px"><button class="row2" onclick="go('fb')"><span>💡 اقتراحات وملاحظات</span><span>‹</span></button><button class="row2" onclick="S.showRules=!S.showRules;render()"><span>📜 قواعد الاستخدام</span><span>${S.showRules?'⌄':'‹'}</span></button>${S.showRules?`<p class="mut" style="margin:10px 0">${esc(S.cfg.rules_text||'احترم الآخرين، واكتب بيانات رحلتك بدقة، ولا تنشر ما يخالف القانون. للإدارة حق تعديل أو حذف أي إعلان مخالف.')}</p>`:''}${S.admin?`<button class="row2" onclick="go('admin')"><span>🛡️ لوحة الإدارة</span><span>‹</span></button>`:''}</div>
- <button class="b gr full" onclick="logout()">تسجيل الخروج</button></main>`}
+ <div class="card" style="padding:6px 18px"><button class="row2" onclick="go('fb')"><span>💡 اقتراحات وملاحظات</span><span>‹</span></button><button class="row2" onclick="S.showRules=!S.showRules;render()"><span>📜 قواعد الاستخدام</span><span>${S.showRules?'⌄':'‹'}</span></button>${S.showRules?`<p class="mut" style="margin:10px 0">${esc(S.cfg.rules_text||'احترم الآخرين، واكتب بيانات رحلتك بدقة، ولا تنشر ما يخالف القانون. للإدارة حق تعديل أو حذف أي إعلان مخالف.')}</p>`:''}<a class="row2" href="https://doon125.github.io/Darb/privacy.html" target="_blank" rel="noopener" style="text-decoration:none"><span>🔒 سياسة الخصوصية</span><span>‹</span></a>${S.admin?`<button class="row2" onclick="go('admin')"><span>🛡️ لوحة الإدارة</span><span>‹</span></button>`:''}</div>
+ <button class="b gr full" onclick="logout()">تسجيل الخروج</button>
+ ${S.delConfirm?`<div class="card" style="margin-top:14px"><b>حذف الحساب نهائيًا</b><p class="mut">سيُحذف ملفك الشخصي وإعلاناتك وصورك ومحادثاتك وتقييماتك بشكل نهائي، ولا يمكن التراجع عن ذلك.</p><button class="b rd full" ${S.busy?'disabled':''} onclick="deleteAccount()">${S.busy?'جارٍ الحذف…':'نعم، احذف حسابي نهائيًا'}</button><button class="b gr full" style="margin-top:10px" onclick="S.delConfirm=false;render()">تراجع</button></div>`:`<button class="lnk" style="display:block;margin:18px auto 0;color:var(--bad)" onclick="S.delConfirm=true;render()">حذف حسابي</button>`}</main>`}
 const FK={idea:'💡 اقتراح',bug:'🐞 مشكلة',complaint:'📣 شكوى'},FS={new:'جديد',doing:'قيد التنفيذ',done:'تم'};
 function fbPage(){return `<main><div class="card"><div class="mut">اقترح ميزة أو أبلغ عن مشكلة وستصل للإدارة</div>
  <label for="fk">النوع</label><select id="fk" class="in" onchange="S.fbf.kind=this.value">${Object.entries(FK).map(([k,v])=>`<option value="${k}" ${S.fbf.kind===k?'selected':''}>${v}</option>`).join('')}</select>
@@ -376,6 +377,11 @@ async function sendFb(){const t=S.fbf.text.trim();if(t.length<3)return toast('ا
  S.fbf.text='';toast('وصلت رسالتك للإدارة');loadFb()}
 async function setFb(id,st){const {error}=await sb.from('feedback').update({status:st}).eq('id',id);if(error)return toast(errMsg(error));const x=S.fbAll.find(y=>y.id===id);if(x)x.status=st;render()}
 async function saveRules(){const v=(S.rulesDraft??S.cfg.rules_text??'').trim();const {error}=await sb.from('app_config').upsert({key:'rules_text',value:v});if(error)return toast(errMsg(error));S.cfg.rules_text=v;S.rulesDraft=null;toast('تم حفظ القواعد');render()}
+async function deleteAccount(){S.busy=true;render();
+ try{const l=await sb.storage.from('post-images').list(S.user.id,{limit:1000});const paths=(l.data||[]).map(f=>S.user.id+'/'+f.name);if(paths.length)await sb.storage.from('post-images').remove(paths)}catch(e){}
+ const {error}=await sb.rpc('delete_my_account');S.busy=false;
+ if(error){S.delConfirm=false;toast(errMsg(error));return render()}
+ S.delConfirm=false;toast('تم حذف حسابك وبياناتك');await logout()}
 function admin(){const L=[...S.posts].sort((a,b)=>(S.rep[b.id]||0)-(S.rep[a.id]||0));
  return `<main><div class="card"><b>📢 إعلان عام للمستخدمين</b><div class="mut">يظهر أعلى صفحة الإعلانات لكل المستخدمين فورًا</div><input class="in" style="margin-top:8px" type="text" maxlength="300" aria-label="الإعلان العام" value="${esc(S.ann??S.cfg.announcement??'')}" oninput="S.ann=this.value"><button class="b k sm" style="margin-top:10px" onclick="saveAnn()">حفظ</button></div>
  <div class="card"><b>📜 قواعد الاستخدام</b><div class="mut">تظهر للمستخدمين في «المزيد»</div><textarea class="in" style="margin-top:8px" maxlength="1500" aria-label="قواعد الاستخدام" oninput="S.rulesDraft=this.value">${esc(S.rulesDraft??S.cfg.rules_text??'')}</textarea><button class="b k sm" style="margin-top:10px" onclick="saveRules()">حفظ</button></div>
